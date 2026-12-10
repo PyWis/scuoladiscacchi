@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scacchi per due giocatori</title>
+<meta name="claude:search" content="Scacchiera per due giocatori sullo stesso dispositivo, o contro il computer, con regole complete, scacco matto, stallo, patte e orologi bullet, blitz, rapid e classica. Ogni giocatore dichiara il proprio livello (Silver, Gold, Platinum) e un motore allenatore, integrato o Stockfish, propone a ogni turno tre mosse anonime, A, B e C: una migliore, una seconda scelta e una sbagliata, da indovinare giocando. Scacchiera in legno su panno verde, elenco mosse ed esportazione PGN.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calmo, da circolo scacchistico; lo strumento in primo piano, niente fronzoli.
+   IDEA: un tavolo da torneo con l'allenatore accanto — scacchiera in acero e noce sul panno verde, orologio a due quadranti.
+   PICTURE: la scacchiera stessa, grande, con i due orologi sopra e sotto e le frecce dei suggerimenti disegnate sopra.
+   COLOUR and TYPE: panno verde profondo, legno acero/noce, ottone per l'orologio attivo; Fraunces per il titolo, Inter con cifre tabellari.
+   LAYOUT: scacchiera a sinistra, pannello allenatore e mosse a destra; sotto 900px tutto in colonna. */
+:root{color-scheme:light dark;--bg:light-dark(#e7ede5,#0e1c16);--ink:light-dark(#14261e,#e6ede4);--mut:light-dark(#4f6559,#9db1a4);--panel:light-dark(#fbfcf9,#15281f);--line:light-dark(#cdd8cc,#2b4538);--clk:light-dark(#dfe6dc,#1d3429);--felt:light-dark(#1d4635,#123326);--brass:#e7b740;--lt:#ecd6ad;--dk:#a5774c;--h0:#2e9e5b;--h1:#3b7dd8;--h2:#e8833a;--hn:#2f5f8f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,select{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+.pc{font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2","Apple Symbols",serif;line-height:1}
+.pc.w{color:#fbf6ea;text-shadow:0 0 1px #111,1px 0 0 #111,-1px 0 0 #111,0 1px 0 #111,0 -1px 0 #111,0 2px 4px rgba(0,0,0,.35)}
+.pc.b{color:#1c1814;text-shadow:0 1px 0 rgba(255,255,255,.28),0 2px 4px rgba(0,0,0,.3)}
+.lv{font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;color:#1b1406;white-space:nowrap}.lv.s{background:#c9d0d6}.lv.g{background:var(--brass)}.lv.p{background:linear-gradient(120deg,#cfeaf3,#8fc9de 60%,#e4f4f9)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{background:var(--felt);color:#eef3ea;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px max(4vw,16px)}
+.top h1{font:600 clamp(26px,3.4vw,34px)/1.05 Fraunces,Georgia,serif;margin:0}
+#tcLabel{color:#b9cfc0;font-size:15px}
+.top .sp{flex:1}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel);font-weight:600}
+.btn.pri{background:var(--brass);border-color:var(--brass);color:#1b1406}
+.btn:disabled{opacity:.45;cursor:default}
+</style>
+<header class="top"><h1>Scacchi</h1><span id="tcLabel"></span><span class="sp"></span><button class="btn pri" id="btnNew">Nuova partita</button></header>
+
+<style>
+.game{--bs:max(260px,min(calc(100vw - 24px),calc(100svh - 240px),600px));display:grid;grid-template-columns:auto minmax(0,360px);gap:24px;justify-content:center;align-items:start;padding:18px max(3vw,12px) 40px}
+@media(max-width:899px){.game{grid-template-columns:minmax(0,1fr);justify-items:center}.side{width:min(100%,600px)}}
+@media(min-width:900px){.game{--bs:max(300px,min(calc(100vw - 460px),calc(100svh - 240px),680px))}}
+.play{width:var(--bs)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0}
+.who{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:40px}
+.who b{font-weight:600}
+.sw{width:16px;height:16px;border-radius:4px;border:1px solid #0006;flex:none}.sw.w{background:#fbf6ea}.sw.b{background:#1c1814}
+.caps{display:flex;align-items:center;flex-wrap:wrap}.caps .pc{font-size:17px;margin-right:-4px}.caps em{font-style:normal;font-size:13px;color:var(--mut);margin-left:8px}
+.clock{font:600 clamp(22px,4.2vw,30px)/1 Inter,sans-serif;font-variant-numeric:tabular-nums;padding:9px 14px;border-radius:9px;background:var(--clk);min-width:5.4ch;text-align:right;white-space:nowrap;transition:background .2s}
+.clock.on{background:var(--brass);color:#1b1406;box-shadow:0 3px 12px rgba(231,183,64,.35)}
+.clock.low.on{background:#d8432f;color:#fff}
+.clock.off{display:none}
+.bw{position:relative;width:var(--bs);height:var(--bs);border-radius:6px;box-shadow:0 0 0 6px #5b3d25,0 0 0 7px #2c1c10,0 14px 34px rgba(0,0,0,.35)}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%;border-radius:6px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.sq{position:relative;display:grid;place-items:center}
+.l{background:var(--lt)}.d{background:var(--dk)}
+.lm::before,.sel::before{content:"";position:absolute;inset:0;background:rgba(240,200,50,.42)}
+.sel::before{background:rgba(250,214,60,.7)}
+.chk{box-shadow:inset 0 0 calc(var(--bs)/22) calc(var(--bs)/90) rgba(214,30,20,.9)}
+.dot::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(25,40,25,.3)}
+.cap::after{content:"";position:absolute;inset:3%;border-radius:50%;border:calc(var(--bs)/95) solid rgba(25,40,25,.32)}
+.sq .pc{position:relative;z-index:1;font-size:calc(var(--bs)*.098);cursor:grab}
+.sq.lift .pc{opacity:.25}
+.rk,.fl{position:absolute;font-size:max(10px,calc(var(--bs)*.022));font-weight:700;line-height:1}
+.rk{top:3px;left:4px}.fl{bottom:3px;right:4px}
+.l .rk,.l .fl{color:var(--dk)}.d .rk,.d .fl{color:var(--lt)}
+#arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#arrows line{transition:opacity .15s}
+.ghost{position:fixed;z-index:50;pointer-events:none;font-size:calc(var(--bs)*.11);transform:translate(-50%,-55%)}
+.cover{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:rgba(10,24,18,.62);border-radius:6px;color:#fff;font:600 22px/1.2 Inter,sans-serif}
+.cover[hidden]{display:none}
+#promo .opts{display:flex;gap:8px;background:var(--panel);padding:12px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#promo button{width:calc(var(--bs)/7);height:calc(var(--bs)/7);min-width:52px;min-height:52px;border-radius:10px;border:1px solid var(--line);background:var(--lt);display:grid;place-items:center}
+#promo button .pc{font-size:calc(var(--bs)*.09)}
+#promo p{margin:0 0 8px;color:var(--ink);font-size:15px;text-align:center}
+</style>
+<main class="game">
+ <section class="play" aria-label="Scacchiera">
+  <div class="bar" id="barTop"></div>
+  <div class="bw"><div id="board"></div>
+   <svg id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+   <div class="cover" id="promo" hidden></div>
+   <div class="cover" id="pauseCover" hidden>In pausa</div>
+  </div>
+  <div class="bar" id="barBot"></div>
+ </section>
+
+<style>
+.side{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+#status{margin:0;font:600 19px/1.3 Inter,sans-serif}
+#status small{display:block;font-weight:400;font-size:14px;color:var(--mut);margin-top:2px}
+.coach{border:1px solid var(--line);border-radius:12px;padding:12px;background:light-dark(#f3f6f1,#11231a)}
+.ch{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ch>div{flex:1}.ch .btn{flex:none}
+.ch b{display:block;font-size:16px}
+#coachLvl{font-size:13px;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin-top:3px}
+#hints{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+#hints{grid-template-columns:repeat(3,minmax(0,1fr))}
+#hints li[data-i]{display:grid;justify-items:center;gap:2px;padding:10px 6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);cursor:pointer;min-height:64px;transition:border-color .15s,transform .15s}
+#hints li[data-i]:hover,#hints li[data-i]:focus-visible{border-color:var(--hn);transform:translateY(-1px);outline:none}
+#hints .let{width:24px;height:24px;border-radius:50%;background:var(--hn);color:#fff;font:700 13px/24px Inter,sans-serif;text-align:center}
+#hints .mv{font-size:20px;font-weight:700;white-space:nowrap}
+.hint-empty{grid-column:1/-1}
+.ask{margin:10px 0 0;font-size:14px;color:var(--mut)}.ask:empty{display:none}
+.rv{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:14px}
+.rv p{margin:0}.rv .vd{font-weight:700}
+.rvl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:3px}
+.rvl li{display:grid;grid-template-columns:10px auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.rvl i{width:10px;height:10px;border-radius:50%}.rvl b{font-size:15px}.rvl .e{font-variant-numeric:tabular-nums;color:var(--mut);white-space:nowrap}
+.rvl li.me{font-weight:700}.rvl li.me .e{color:inherit}
+.tally{margin-top:8px!important;padding-top:8px;border-top:1px solid var(--line);color:var(--mut);font-size:13px}
+.hint-empty{font-size:14px;color:var(--mut);display:flex;align-items:center;gap:10px;padding:6px 2px}
+.spin{width:16px;height:16px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--h0);animation:sp .8s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(1turn)}}
+#moves{list-style:none;margin:0;padding:0;max-height:min(240px,32svh);overflow-y:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#moves li{display:grid;grid-template-columns:3em 1fr 1fr;padding:4px 6px;font-size:16px}
+#moves li:nth-child(odd){background:light-dark(#f0f4ee,#1a2f25)}
+#moves .n{color:var(--mut)}
+#moves .cur{background:var(--brass);color:#1b1406;border-radius:4px;padding:0 5px;justify-self:start}
+.empty{color:var(--mut);font-size:14px;margin:10px 4px}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tog{display:flex;align-items:center;gap:10px;font-size:15px;min-height:40px;cursor:pointer}
+.tog input{width:20px;height:20px;accent-color:#1d4635;flex:none}
+.note{margin:0;font-size:13px;color:var(--mut)}
+</style>
+ <aside class="side">
+  <p id="status" aria-live="polite"></p>
+  <section class="coach" aria-label="Suggerimenti del motore">
+   <div class="ch"><div><b>Allenatore</b><span id="coachLvl"></span></div></div>
+   <div id="reveal" aria-live="polite"></div>
+   <p class="ask" id="ask"></p>
+   <ul id="hints"></ul>
+  </section>
+  <ol id="moves"></ol>
+  <div class="ctl">
+   <button class="btn" id="btnUndo">↶ Annulla</button>
+   <button class="btn" id="btnFlip">⇅ Ruota</button>
+   <button class="btn" id="btnPause">❚❚ Pausa</button>
+   <button class="btn" id="btnPgn">Copia PGN</button>
+   <button class="btn" id="btnDraw">½ Patta</button>
+   <button class="btn" id="btnResign">⚑ Abbandona</button>
+  </div>
+  <label class="tog"><input type="checkbox" id="auto"> Ruota la scacchiera a ogni turno</label>
+  <p class="note">Regole complete: arrocco, presa en passant, promozione a scelta. La partita finisce da sola con scacco matto, stallo, materiale insufficiente, triplice ripetizione, regola delle 50 mosse o caduta della bandierina.</p>
+ </aside>
+</main>
+
+<style>
+.ov{position:fixed;inset:0;z-index:40;background:rgba(6,16,12,.6);display:grid;place-items:center;padding:16px}
+.ov[hidden]{display:none}
+.card{background:var(--panel);color:var(--ink);border-radius:16px;padding:22px;width:min(100%,540px);max-height:calc(100svh - 32px);overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.card h2{font:600 30px/1.1 Fraunces,Georgia,serif;margin:0 0 6px}
+.card p{margin:0 0 16px}
+.card h3{font-size:14px;font-weight:600;color:var(--mut);margin:14px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row .btn{flex:1 1 auto}
+.tc{min-width:76px;font-variant-numeric:tabular-nums}
+.tc.on{background:var(--felt);border-color:var(--felt);color:#fff}
+#modeRow{margin-top:12px}
+#cpuOpts[hidden]{display:none}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:420px){.fields{grid-template-columns:minmax(0,1fr)}}
+.fields label{font-size:14px;color:var(--mut);display:grid;gap:4px}
+.fields input,.fields select,.card textarea{font:16px Inter,sans-serif;padding:10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-height:44px}
+.card textarea{min-height:150px;font-size:14px;margin-bottom:12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+</style>
+<div class="ov" id="setup" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="stitle">
+ <h2 id="stitle">Nuova partita</h2>
+ <div class="row" id="modeRow"><button class="btn tc on" data-mode="2p">Due giocatori</button><button class="btn tc" data-mode="cpu">Contro il computer</button></div>
+ <div id="cpuOpts" hidden>
+  <div class="fields" style="margin-top:12px">
+   <label>Il computer gioca con<select id="cpuCol"><option value="b">Nero</option><option value="w">Bianco</option><option value="r">A caso</option></select></label>
+  </div>
+  <p class="note" style="margin:8px 0 0">Il computer gioca al livello scelto per il suo colore.</p>
+ </div>
+ <div class="fields">
+  <label>Bianco<input id="nW" value="Bianco" maxlength="24"></label><label>Nero<input id="nB" value="Nero" maxlength="24"></label>
+  <label>Livello del Bianco<select id="lW"></select></label><label>Livello del Nero<select id="lB"></select></label>
+ </div>
+ <p class="note" style="margin:8px 0 0">L'allenatore usa il livello del giocatore più forte. Silver: motore integrato. Gold: Stockfish limitato. Platinum: Stockfish alla massima forza. Gli Elo sono stime indicative.</p>
+ <div id="presets"></div>
+ <h3>Personalizzato</h3>
+ <div class="fields"><label>Minuti a testa<input id="tMin" type="number" min="0" max="180" step="1" value="10"></label><label>Incremento (secondi)<input id="tInc" type="number" min="0" max="60" step="1" value="0"></label></div>
+ <p class="note" style="margin-top:8px">0 minuti = partita senza orologio. L'orologio parte dopo la prima mossa del Bianco.</p>
+ <div class="acts"><button class="btn" id="sCancel">Annulla</button><button class="btn pri" id="sStart">Inizia</button></div>
+</div></div>
+<div class="ov" id="modal" hidden><div class="card" id="mcard" role="dialog" aria-modal="true"></div></div>
+
+<script src="engine.js"></script>
+<script>
+{
+const $=q=>document.querySelector(q);
+const GLY={K:'♚',Q:'♛',R:'♜',B:'♝',N:'♞',P:'♟'},FIG={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘'},VAL={P:1,N:3,B:3,R:5,Q:9};
+const glyph=(c,t)=>`<span class="pc ${c}">${GLY[t]}︎</span>`;
+const esc=v=>String(v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const PRESETS=[['Bullet',[[1,0],[2,1]]],['Blitz',[[3,0],[3,2],[5,0],[5,3]]],['Rapid',[[10,0],[10,5],[15,10]]],['Classica',[[30,0],[30,20],[90,30]]],['Senza orologio',[[0,0]]]];
+// Livelli: Silver = motore integrato (profondità, quiescenza, rumore), Gold = Stockfish a profondità limitata, Platinum = Stockfish pieno
+const LEVELS=[
+ {n:'Silver 1',elo:'≈700',t:'s',c:{d:1,qs:1,pst:true,noise:60,ms:4000}},
+ {n:'Silver 2',elo:'≈900',t:'s',c:{d:2,qs:2,pst:true,noise:35,ms:4000}},
+ {n:'Silver 3',elo:'≈1100',t:'s',c:{d:2,qs:6,pst:true,noise:15,ms:4000}},
+ {n:'Silver 4',elo:'≈1300',t:'s',c:{d:3,qs:8,pst:true,noise:0,ms:5000}},
+ {n:'Silver 5',elo:'≈1500',t:'s',c:{d:4,qs:10,pst:true,noise:0,ms:6000}},
+ {n:'Gold 1',elo:'≈1650',t:'g',d:2},{n:'Gold 2',elo:'≈1800',t:'g',d:3},{n:'Gold 3',elo:'≈1950',t:'g',d:4},{n:'Gold 4',elo:'≈2100',t:'g',d:6},
+ {n:'Gold 5',elo:'≈2300',t:'g',d:8},{n:'Gold 6',elo:'≈2500',t:'g',d:11},{n:'Gold 7',elo:'≈2750',t:'g',d:14},
+ {n:'Platinum',elo:'3000+',t:'p'}];
+const COL=['var(--h0)','var(--h1)','var(--h2)'],NEUTRAL='#2f5f8f';
+const labOf=o=>o.k===0?'Migliore':o.k===1?'Seconda scelta':o.loss<60?'Leggermente più debole':o.loss<=250?'Errore lieve':'Errore';
+const boardEl=$('#board');
+let S,LM,hist,moves,ucis,keys,last,sel=null,targets=[],flipped=false,autoFlip=false,over=null,paused=false,running=false;
+let tc={min:10,inc:0},names={w:'Bianco',b:'Nero'},lv={w:2,b:2},times={w:0,b:0},lastTick=performance.now(),drag=null,ghost=null;
+const P_BEST=95,ERR_N=1000;
+let vsCpu=false,cpuCol='b',cpuSet={mode:'2p',col:'b'};
+let hints=null,hintId=0,chain=Promise.resolve(),hl=null,reveal=null,tally={w:[0,0,0,0],b:[0,0,0,0]};
+
+function category(){if(!tc.min)return'Senza orologio';const e=tc.min*60+tc.inc*40;return e<180?'Bullet':e<480?'Blitz':e<1500?'Rapid':'Classica'}
+function fmt(ms){if(!tc.min)return'';ms=Math.max(0,ms);
+ if(ms<10000)return(Math.floor(ms/100)/10).toFixed(1);
+ const t=Math.ceil(ms/1000),h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=String(t%60).padStart(2,'0');
+ return h?`${h}:${String(m).padStart(2,'0')}:${s}`:`${m}:${s}`}
+const engLevel=()=>LEVELS[Math.max(lv.w,lv.b)];
+const cpuTurn=()=>vsCpu&&!over&&S.turn===cpuCol;
+const lvBadge=i=>`<span class="lv ${LEVELS[i].t}">${LEVELS[i].n}</span>`;
+
+function newGame(){S=initState();LM=legal(S);hist=[];reveal=null;tally={w:[0,0,0,0],b:[0,0,0,0]};moves=[];ucis=[];keys=[posKey(S,LM)];last=null;sel=null;targets=[];over=null;paused=false;running=false;
+ times={w:tc.min*60000,b:tc.min*60000};flipped=vsCpu&&cpuCol==='w';closeModal();
+ if(engLevel().t!=='s')sfLoad().then(()=>sfW.postMessage('ucinewgame'),()=>{});
+ render();afterPosition()}
+
+function render(){renderBoard();renderBars();renderMoves();renderStatus();renderHints()}
+function renderBoard(){const ck=(!over||over.k==='mate')&&inCheck(S)?kingSq(S.b,S.turn):-1;let h='';
+ for(let vr=0;vr<8;vr++)for(let vc=0;vc<8;vc++){const r=flipped?7-vr:vr,c=flipped?7-vc:vc,i=r*8+c,p=S.b[i],cl=['sq',(r+c)&1?'d':'l'];
+  if(last&&(last.from===i||last.to===i))cl.push('lm');if(sel===i)cl.push('sel');if(i===ck)cl.push('chk');
+  const t=targets.find(m=>m.to===i);if(t)cl.push(S.b[i]||t.ep?'cap':'dot');
+  h+=`<div class="${cl.join(' ')}" data-sq="${i}">${vc===0?`<span class="rk">${8-r}</span>`:''}${vr===7?`<span class="fl">${F[c]}</span>`:''}${p?glyph(p[0],p[1]):''}</div>`}
+ boardEl.innerHTML=h;$('#pauseCover').hidden=!paused||!!over;renderArrows()}
+function counts(col){const c={P:0,N:0,B:0,R:0,Q:0};for(const p of S.b)if(p&&p[0]===col&&p[1]!=='K')c[p[1]]++;return c}
+function barHTML(col){const o=opp(col),oc=counts(o),mc=counts(col),init={Q:1,R:2,B:2,N:2,P:8};let cap='';
+ for(const t of'QRBNP')cap+=glyph(o,t).repeat(Math.max(0,init[t]-oc[t]));
+ let d=0;for(const t in VAL)d+=VAL[t]*(mc[t]-oc[t]);
+ return`<div class="who"><span class="sw ${col}"></span><b>${esc(names[col])}</b>${lvBadge(lv[col])}<span class="caps">${cap}${d>0?`<em>+${d}</em>`:''}</span></div><div class="clock" id="clk-${col}" role="timer" aria-label="Tempo ${esc(names[col])}"></div>`}
+function renderBars(){$('#barTop').innerHTML=barHTML(flipped?'w':'b');$('#barBot').innerHTML=barHTML(flipped?'b':'w');updateClocks()}
+function updateClocks(){for(const c of['w','b']){const el=document.getElementById('clk-'+c);if(!el)continue;el.textContent=fmt(times[c]);
+ el.classList.toggle('off',!tc.min);el.classList.toggle('on',!over&&!paused&&S.turn===c&&(running||moves.length===0));el.classList.toggle('low',times[c]<20000)}}
+const fig=x=>x.replace(/^[KQRBN]/,k=>FIG[k]).replace(/=([QRBN])/,(a,k)=>'='+FIG[k]);
+function renderMoves(){let h='';const n=moves.length;
+ for(let i=0;i<n;i+=2)h+=`<li><span class="n">${i/2+1}.</span><span class="${i===n-1?'cur':''}">${fig(moves[i])}</span><span class="${i+1===n-1?'cur':''}">${moves[i+1]?fig(moves[i+1]):''}</span></li>`;
+ const el=$('#moves');el.innerHTML=h||'<li class="empty">Nessuna mossa. Il Bianco inizia: clicca o trascina un pezzo.</li>';el.scrollTop=el.scrollHeight;
+ $('#btnUndo').disabled=!hist.length;$('#btnPause').disabled=!tc.min||!!over||!running;$('#btnDraw').disabled=$('#btnResign').disabled=!!over;
+ $('#btnPause').textContent=paused?'▶ Riprendi':'❚❚ Pausa';$('#tcLabel').textContent=(tc.min?`${category()} · ${tc.min}+${tc.inc}`:'Senza orologio')+(vsCpu?' · contro il computer':'')}
+const RES={mate:'Scacco matto',stale:'Stallo — patta',mat:'Patta per materiale insufficiente',rep:'Patta per triplice ripetizione',fifty:'Patta per la regola delle 50 mosse',time:'Tempo scaduto',timedraw:'Tempo scaduto — patta',resign:'Abbandono',agree:'Patta d’accordo'};
+function renderStatus(){const el=$('#status');
+ if(over){el.innerHTML=`${RES[over.k]}<small>${over.win?'Vince '+esc(names[over.win]):'Risultato ½–½'}</small>`;return}
+ el.innerHTML=`Tocca a ${esc(names[S.turn])}${inCheck(S)?' — scacco!':''}<small>${paused?'Partita in pausa':cpuTurn()?'Il computer sta pensando…':moves.length?'Mossa '+S.full:'L’orologio parte dopo la prima mossa del Bianco'}</small>`}
+
+// ---------- Allenatore: motore Silver (worker) e Stockfish ----------
+let silverW=null,silverRej=null,sfW=null,sfP=null,sfReady=false,sfH=null,sfBusy=false;
+function silverRun(s,cfg){return new Promise((res,rej)=>{
+ const local=()=>setTimeout(()=>{try{res(analyze(s,cfg))}catch(e){rej(e)}},30);
+ try{if(!silverW)silverW=new Worker('silver.js')}catch(e){silverW=null}
+ if(!silverW)return local();
+ silverRej=rej;
+ silverW.onmessage=e=>{silverRej=null;res(e.data.r)};
+ silverW.onerror=e=>{e.preventDefault&&e.preventDefault();silverRej=null;try{silverW.terminate()}catch(x){}silverW=null;local()};
+ silverW.postMessage({s,cfg})})}
+function silverAbort(){if(silverRej){const r=silverRej;silverRej=null;try{silverW.terminate()}catch(x){}silverW=null;r(new Error('annullato'))}}
+function sfLoad(){if(sfP)return sfP;sfP=new Promise((res,rej)=>{let ok=false;const fail=msg=>{if(ok)return;clearTimeout(to);sfP=null;sfW=null;rej(new Error(msg))};
+ const to=setTimeout(()=>fail('Stockfish non risponde'),45000);
+ try{sfW=new Worker('stockfish-19-lite-single.js')}catch(e){return fail('Stockfish non si avvia su questo dispositivo')}
+ sfW.onmessage=e=>{const l=String(e.data);
+  if(!ok){if(l==='uciok'){sfW.postMessage('setoption name Hash value 32');sfW.postMessage('isready')}else if(l==='readyok'){ok=true;sfReady=true;clearTimeout(to);res();renderHints()}return}
+  if(sfH)sfH(l)};
+ sfW.onerror=()=>fail('Stockfish non si carica su questo dispositivo');
+ sfW.postMessage('uci')});return sfP}
+function sfGo(mv,mpv,go){return new Promise(res=>{const lines={};sfBusy=true;
+ sfH=l=>{if(l.startsWith('info ')&&l.includes(' pv ')&&!/bound/.test(l)){const k=+((/ multipv (\d+)/.exec(l)||[0,1])[1]),sc=/ score (cp|mate) (-?\d+)/.exec(l),pv=/ pv (\S+)/.exec(l);
+   if(sc&&pv){const n=+sc[2];lines[k]={uci:pv[1],score:sc[1]==='cp'?n:n>0?MATE-(2*n-1):-MATE-2*n}}}
+  else if(l.startsWith('bestmove')){sfH=null;sfBusy=false;res({best:l.split(' ')[1],lines:Object.keys(lines).sort((a,b)=>a-b).map(k=>lines[k])})}};
+ sfW.postMessage('setoption name MultiPV value '+mpv);sfW.postMessage('position startpos'+(mv.length?' moves '+mv.join(' '):''));sfW.postMessage(go)})}
+const sqIdx=n=>(8-(+n[1]))*8+F.indexOf(n[0]);
+const conv=x=>({from:sqIdx(x.uci.slice(0,2)),to:sqIdx(x.uci.slice(2,4)),promo:(x.uci[4]||'').toUpperCase(),score:x.score,disp:x.disp,exact:true});
+async function compute(snap){const L=snap.L;
+ if(L.t==='s')return{list:await silverRun(snap.S,L.c)};
+ try{await sfLoad()}catch(e){return{list:await silverRun(snap.S,LEVELS[4].c),note:e.message+': uso il Silver 5.'}}
+ if(snap.id!==hintId)return null;
+ if(L.t==='g'){const r=await sfGo(snap.ucis,L.d<=8?16:10,`go depth ${L.d} movetime 8000`);return{list:r.lines.map(conv)}}
+ const a=await sfGo(snap.ucis,1,'go movetime 5000');if(snap.id!==hintId)return null;
+ const b=await sfGo(snap.ucis,10,'go depth 12 movetime 4000');
+ const top=b.lines.length?b.lines[0].score:0,best=a.lines[0]||{uci:a.best,score:top};
+ return{list:[Object.assign({},best,{score:Math.max(best.score,top),disp:best.score})].concat(b.lines.filter(x=>x.uci!==best.uci)).map(conv)}}
+function pick3(list,snap){const find=x=>snap.LM.find(m=>m.from===x.from&&m.to===x.to&&(m.promo||'')===x.promo);
+ const ok=list.filter(find);if(!ok.length)return[];
+ const b=ok[0].score,loss=x=>b-x.score,out=[Object.assign({},ok[0],{k:0})];if(ok[1])out.push(Object.assign({},ok[1],{k:1}));
+ const rest=ok.slice(2).filter(x=>x.exact);
+ if(rest.length){const inR=rest.filter(x=>loss(x)>=60&&loss(x)<=250);
+  const c=inR.length?inR.reduce((p,q)=>Math.abs(loss(q)-130)<Math.abs(loss(p)-130)?q:p):(rest.filter(x=>loss(x)<60).pop()||rest[0]);
+  out.push(Object.assign({},c,{k:2}))}
+ for(const o of out){o.san=san(snap.S,find(o),snap.LM);o.loss=loss(o);o.turn=snap.S.turn}
+ return out}
+function evalTxt(sc){if(Math.abs(sc)>=MATE-500){const n=Math.ceil((MATE-Math.abs(sc))/2);return(sc>0?'':'−')+'M'+n}
+ const v=sc/100;return(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(2)}
+function clearHints(){hintId++;hints=null;hl=null;if(sfBusy&&sfW)sfW.postMessage('stop');silverAbort();renderHints()}
+function requestHint(){if(over)return;clearHints();const id=hintId,snap={id,S,LM,ucis:ucis.slice(),L:engLevel()};
+ hints={st:'load',L:snap.L};renderHints();
+ chain=chain.catch(()=>{}).then(()=>id===hintId?compute(snap):null).then(r=>{if(id!==hintId||!r)return;const list=pick3(r.list,snap);for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}hints={st:'ok',L:snap.L,list,note:r.note};renderHints()})
+  .catch(e=>{if(id!==hintId)return;hints={st:'err',L:snap.L,msg:e&&e.message||'Errore del motore'};renderHints()})}
+function afterPosition(){clearHints();if(over||paused)return;if(cpuTurn())cpuMove();else requestHint()}
+function cpuMove(){clearHints();const id=hintId,L=LEVELS[lv[cpuCol]],snap={id,S,LM,ucis:ucis.slice(),L},t0=performance.now();
+ hints={st:'load',L,cpu:true};renderHints();renderStatus();
+ chain=chain.catch(()=>{}).then(()=>id===hintId?compute(snap):null).then(r=>{if(id!==hintId||!r)return;
+  const list=pick3(r.list,snap);if(!list.length)return;
+  let pick=list[0];
+  if(list.length>1&&Math.random()*100>=P_BEST){pick=list.find(o=>o.k===1)||list[0];const bad=list.find(o=>o.k===2);if(bad&&Math.random()<1/ERR_N)pick=bad}
+  hints={st:'ok',L,list,cpu:true};
+  setTimeout(()=>{if(id!==hintId||over||paused)return;const m=LM.find(x=>x.from===pick.from&&x.to===pick.to&&(x.promo||'')===pick.promo);if(m)commit(m)},Math.max(0,450-(performance.now()-t0)))})
+  .catch(e=>{if(id!==hintId)return;hints={st:'err',L,cpu:true,msg:(e&&e.message||'Errore del motore')+' — il computer non riesce a muovere.'};renderHints()})}
+function renderReveal(){const el=$('#reveal');if(!reveal){el.innerHTML='';return}const r=reveal,who=esc(names[r.col]);
+ let h;
+ if(!r.list)h=`<p><b>${who}</b> ha giocato ${fig(r.san)} prima che l’allenatore finisse di pensare.</p>`;
+ else{const p=r.played,vd=!p?['non era tra le tre opzioni','var(--mut)']:p.k===0?['era la migliore ✓','var(--h0)']:p.k===1?['era la seconda scelta','var(--h1)']:['era l’opzione sbagliata ✗','var(--h2)'];
+  const ord=r.list.slice().sort((x,y)=>x.k-y.k);
+  h=`<p><b>${who}</b> ha giocato ${fig(r.san)}: <span class="vd" style="color:${vd[1]}">${vd[0]}</span></p><ul class="rvl">${ord.map(o=>{const sc=(o.turn==='w'?1:-1)*(o.disp!=null?o.disp:o.score);
+   return`<li class="${p&&p.k===o.k?'me':''}"><i style="background:${COL[o.k]}"></i><span>${labOf(o)}</span><b>${fig(o.san)}</b><span class="e">${evalTxt(sc)}</span></li>`}).join('')}</ul>`}
+ const t=c=>{const v=tally[c];return`<b>${esc(names[c])}</b> — migliore ${v[0]} · seconda ${v[1]} · sbagliata ${v[2]} · fuori dalle opzioni ${v[3]}`};
+ el.innerHTML=`<div class="rv">${h}<p class="tally">${t('w')}<br>${t('b')}</p></div>`}
+function renderHints(){const L=engLevel(),who=lv.w===lv.b?'stesso livello per entrambi':`adeguato a ${esc(names[lv.w>lv.b?'w':'b'])}, il più forte`;
+ $('#coachLvl').innerHTML=`${lvBadge(Math.max(lv.w,lv.b))} ${L.elo} Elo · ${who}`;
+ renderReveal();const ul=$('#hints'),ask=$('#ask');ask.textContent='';
+ if(over)ul.innerHTML='<li class="hint-empty">Partita finita.</li>';
+ else if(cpuTurn()&&!(hints&&hints.st==='err'))ul.innerHTML=`<li class="hint-empty"><span class="spin"></span>${esc(names[cpuCol])} sta pensando…${!sfReady&&LEVELS[lv[cpuCol]].t!=='s'?' (carico Stockfish, circa 1,9 MB)':''}</li>`;
+ else if(!hints||hints.st==='load')ul.innerHTML=`<li class="hint-empty"><span class="spin"></span>${engLevel().t==='s'?'L’allenatore sta pensando…':sfReady?'Stockfish sta pensando…':'Carico Stockfish (circa 1,9 MB)…'}</li>`;
+ else if(hints.st==='err')ul.innerHTML=`<li class="hint-empty">${esc(hints.msg)}</li>`;
+ else{ask.textContent=hints.list.length>1?`${names[S.turn]}, quale scegli? Una è la migliore, una la seconda scelta, una è sbagliata. Gioca la mossa, sulla scacchiera o qui sotto, e scopri quale era.`:'';
+  ul.innerHTML=hints.list.map((o,i)=>`<li data-i="${i}" role="button" tabindex="0" aria-label="Gioca ${esc(o.san)}"><span class="let">${'ABC'[i]}</span><span class="mv">${fig(o.san)}</span></li>`).join('')
+  +(hints.list.length?'':'<li class="hint-empty">Nessuna mossa disponibile.</li>')+(hints.note?`<li class="hint-empty">${esc(hints.note)}</li>`:'')}
+ renderArrows()}
+function renderArrows(){const sv=$('#arrows');if(!sv)return;if(!hints||hints.st!=='ok'||over||hints.cpu){sv.innerHTML='';return}
+ const pt=i=>{let r=i>>3,c=i&7;if(flipped){r=7-r;c=7-c}return[c+.5,r+.5]};
+ let h=`<defs><marker id="ahn" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="2.7" markerHeight="2.7" orient="auto"><path d="M0 0L10 5L0 10z" fill="${NEUTRAL}"/></marker></defs>`,lab='';
+ hints.list.forEach((o,i)=>{const[x1,y1]=pt(o.from),[x2,y2]=pt(o.to),dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+  const op=hl===null?.78:hl===i?.95:.15,mx=x1+dx*.5,my=y1+dy*.5;
+  h+=`<line x1="${(x1+ux*.22).toFixed(3)}" y1="${(y1+uy*.22).toFixed(3)}" x2="${(x2-ux*.34).toFixed(3)}" y2="${(y2-uy*.34).toFixed(3)}" stroke="${NEUTRAL}" stroke-width=".17" stroke-linecap="round" marker-end="url(#ahn)" opacity="${op}"/>`;
+  lab+=`<g opacity="${hl===null||hl===i?1:.3}"><circle cx="${mx.toFixed(3)}" cy="${my.toFixed(3)}" r=".2" fill="${NEUTRAL}" stroke="#fff" stroke-width=".04"/><text x="${mx.toFixed(3)}" y="${(my+.085).toFixed(3)}" text-anchor="middle" font-size=".24" font-weight="700" font-family="Inter,sans-serif" fill="#fff">${'ABC'[i]}</text></g>`});
+ sv.innerHTML=h+lab}
+$('#hints').addEventListener('pointerover',e=>{const li=e.target.closest('li[data-i]');const k=li?+li.dataset.i:null;if(k!==hl){hl=k;renderArrows()}});
+$('#hints').addEventListener('pointerleave',()=>{hl=null;renderArrows()});
+$('#hints').addEventListener('focusin',e=>{const li=e.target.closest('li[data-i]');hl=li?+li.dataset.i:null;renderArrows()});
+$('#hints').addEventListener('focusout',()=>{hl=null;renderArrows()});
+function playOption(li){if(!li||over||paused||!hints||hints.st!=='ok'||hints.cpu||cpuTurn())return;const o=hints.list[+li.dataset.i];
+ const m=o&&LM.find(x=>x.from===o.from&&x.to===o.to&&(x.promo||'')===o.promo);if(m)commit(m)}
+$('#hints').addEventListener('click',e=>playOption(e.target.closest('li[data-i]')));
+$('#hints').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();playOption(e.target.closest('li[data-i]'))}});
+
+// ---------- Mosse ----------
+function select(i){sel=i;targets=i===null?[]:LM.filter(m=>m.from===i);renderBoard()}
+function tryMove(from,to){const c=LM.filter(m=>m.from===from&&m.to===to);if(!c.length)return false;
+ if(c[0].promo)showPromo(c);else commit(c[0]);return true}
+function showPromo(c){const pr=$('#promo'),col=S.turn;
+ pr.innerHTML=`<div><p>Promuovi il pedone</p><div class="opts">${'QRBN'.split('').map(t=>`<button data-t="${t}" aria-label="${{Q:'Donna',R:'Torre',B:'Alfiere',N:'Cavallo'}[t]}">${glyph(col,t)}</button>`).join('')}</div></div>`;
+ pr.hidden=false;pr.onclick=e=>{const b=e.target.closest('button');pr.hidden=true;pr.onclick=null;if(b)commit(c.find(m=>m.promo===b.dataset.t));else select(null)};
+ pr.querySelector('button').focus()}
+function commit(m){const now=performance.now();
+ if(running&&!paused&&tc.min)times[S.turn]-=now-lastTick;lastTick=now;
+ if(tc.min&&running&&times[S.turn]<=0){times[S.turn]=0;flag(S.turn);return}
+ hist.push({S,times:Object.assign({},times),moves:moves.slice(),ucis:ucis.slice(),keys:keys.slice(),last,running,reveal,tally:JSON.parse(JSON.stringify(tally))});
+ const sn=san(S,m,LM);
+ if(hints&&hints.st==='ok'&&hints.list.length){const pl=hints.list.find(o=>o.from===m.from&&o.to===m.to&&o.promo===(m.promo||''));reveal={list:hints.list,played:pl,san:sn,col:S.turn};tally[S.turn][pl?Math.min(pl.k,2):3]++}
+ else reveal={san:sn,col:S.turn};
+ if(running&&tc.min)times[S.turn]+=tc.inc*1000;
+ S=apply(S,m);moves.push(sn);ucis.push(sqName(m.from)+sqName(m.to)+(m.promo?m.promo.toLowerCase():''));last={from:m.from,to:m.to};if(tc.min)running=true;
+ LM=legal(S);keys.push(posKey(S,LM));sel=null;targets=[];if(autoFlip&&!vsCpu)flipped=S.turn==='b';
+ hints=null;render();checkEnd();afterPosition()}
+function checkEnd(){const mover=opp(S.turn),k=keys[keys.length-1];
+ if(!LM.length)return finish(inCheck(S)?{k:'mate',win:mover}:{k:'stale'});
+ if(insufficient(S.b))return finish({k:'mat'});
+ if(keys.filter(x=>x===k).length>=3)return finish({k:'rep'});
+ if(S.half>=100)return finish({k:'fifty'})}
+function flag(col){const w=opp(col);finish(cannotMate(S.b,w)?{k:'timedraw'}:{k:'time',win:w})}
+function finish(r){over=r;running=false;sel=null;targets=[];clearHints();render();
+ const loser=opp(r.win||'w'),txt={mate:`Il re di ${esc(names[loser])} non ha scampo.`,stale:`${esc(names[S.turn])} non ha mosse legali ma non è sotto scacco.`,mat:'Nessuno dei due ha abbastanza pezzi per dare scacco matto.',rep:'La stessa posizione si è ripetuta tre volte.',fifty:'50 mosse a testa senza catture né mosse di pedone.',time:`La bandierina di ${esc(names[loser])} è caduta.`,timedraw:'La bandierina è caduta, ma l’avversario non ha materiale per dare matto.',resign:`${esc(names[loser])} abbandona.`,agree:'I giocatori si sono accordati per la patta.'}[r.k];
+ setTimeout(()=>openModal(`<h2>${r.win?'Vince '+esc(names[r.win]):'Patta'}</h2><p><b>${RES[r.k]}.</b> ${txt}</p><div class="acts"><button class="btn" data-a="close">Rivedi la partita</button><button class="btn" data-a="pgn">Copia PGN</button><button class="btn pri" data-a="new">Nuova partita</button></div>`),350)}
+function undo(){if(!hist.length)return;let h=hist.pop();while(vsCpu&&h.S.turn===cpuCol&&hist.length)h=hist.pop();S=h.S;reveal=h.reveal;tally=h.tally;times=h.times;moves=h.moves;ucis=h.ucis;keys=h.keys;last=h.last;running=h.running;over=null;
+ LM=legal(S);sel=null;targets=[];lastTick=performance.now();if(autoFlip&&!vsCpu)flipped=S.turn==='b';$('#promo').hidden=true;closeModal();hints=null;render();afterPosition()}
+
+function tick(){const now=performance.now();
+ if(running&&!paused&&!over&&tc.min){times[S.turn]-=now-lastTick;if(times[S.turn]<=0){times[S.turn]=0;lastTick=now;flag(S.turn);return}}
+ lastTick=now;updateClocks()}
+setInterval(tick,100);
+
+boardEl.addEventListener('pointerdown',e=>{const el=e.target.closest('.sq');if(!el||over||paused||e.button>0||cpuTurn())return;const i=+el.dataset.sq;
+ if(sel!==null&&sel!==i&&tryMove(sel,i))return;
+ const p=S.b[i];if(p&&p[0]===S.turn){const was=sel===i;select(i);drag={sq:i,x:e.clientX,y:e.clientY,moved:false,was};boardEl.setPointerCapture(e.pointerId)}else select(null)});
+boardEl.addEventListener('pointermove',e=>{if(!drag)return;
+ if(!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5){drag.moved=true;const p=S.b[drag.sq];ghost=document.createElement('div');ghost.className='ghost';ghost.style.setProperty('--bs',getComputedStyle(boardEl).width);ghost.innerHTML=glyph(p[0],p[1]);document.body.append(ghost);boardEl.querySelector(`[data-sq="${drag.sq}"]`).classList.add('lift')}
+ if(ghost){ghost.style.left=e.clientX+'px';ghost.style.top=e.clientY+'px'}});
+function endDrag(e,cancel){if(!drag)return;const d=drag;drag=null;if(ghost){ghost.remove();ghost=null}
+ if(d.moved){const el=cancel?null:document.elementFromPoint(e.clientX,e.clientY)?.closest('#board .sq');if(!(el&&tryMove(d.sq,+el.dataset.sq)))renderBoard()}
+ else if(d.was)select(null)}
+boardEl.addEventListener('pointerup',e=>endDrag(e,false));
+boardEl.addEventListener('pointercancel',e=>endDrag(e,true));
+
+// ---------- Finestre ----------
+const modal=$('#modal'),mcard=$('#mcard');
+function openModal(h){mcard.innerHTML=h;modal.hidden=false;const b=mcard.querySelector('.pri')||mcard.querySelector('button');if(b)b.focus()}
+function closeModal(){modal.hidden=true}
+function pgn(){const d=new Date(),ds=`${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')}`;
+ const res=!over?'*':over.win==='w'?'1-0':over.win==='b'?'0-1':'1/2-1/2';
+ let s=`[Event "Partita amichevole"]\n[Date "${ds}"]\n[White "${names.w.replace(/"/g,'')}"]\n[Black "${names.b.replace(/"/g,'')}"]\n[TimeControl "${tc.min?tc.min*60+'+'+tc.inc:'-'}"]\n[Result "${res}"]\n\n`;
+ moves.forEach((m,i)=>{if(i%2===0)s+=(i/2+1)+'. ';s+=m+' '});return s+res}
+function showPgn(){openModal(`<h2>PGN della partita</h2><p>Incollalo su Lichess, Chess.com o in qualsiasi programma di scacchi.</p><textarea readonly id="pgnTxt">${esc(pgn())}</textarea><div class="acts"><button class="btn" data-a="close">Chiudi</button><button class="btn pri" data-a="copy">Copia</button></div>`)}
+mcard.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+ if(a==='close')closeModal();else if(a==='new'){closeModal();openSetup()}else if(a==='pgn')showPgn();
+ else if(a==='copy'){const t=$('#pgnTxt');t.select();navigator.clipboard.writeText(t.value).then(()=>b.textContent='Copiato ✓',()=>b.textContent='Seleziona e copia a mano')}
+ else if(a==='resW'||a==='resB'){closeModal();finish({k:'resign',win:a==='resW'?'b':'w'})}
+ else if(a==='agree'){closeModal();finish({k:'agree'})}});
+modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});
+
+$('#btnUndo').onclick=undo;
+$('#btnFlip').onclick=()=>{flipped=!flipped;render()};
+$('#auto').onchange=e=>{autoFlip=e.target.checked;if(autoFlip)flipped=S.turn==='b';render()};
+$('#btnPause').onclick=()=>{if(!running||over)return;tick();paused=!paused;lastTick=performance.now();select(null);if(paused)clearHints();render();if(!paused)afterPosition()};
+$('#btnPgn').onclick=showPgn;
+$('#btnDraw').onclick=()=>openModal(`<h2>Patta d’accordo?</h2><p>Confermate solo se entrambi i giocatori accettano la patta.</p><div class="acts"><button class="btn" data-a="close">No, continuiamo</button><button class="btn pri" data-a="agree">Sì, patta</button></div>`);
+$('#btnResign').onclick=()=>openModal(`<h2>Chi abbandona?</h2><p>La partita viene assegnata all’avversario.</p><div class="acts"><button class="btn" data-a="close">Annulla</button><button class="btn" data-a="resW">${esc(names.w)} abbandona</button><button class="btn" data-a="resB">${esc(names.b)} abbandona</button></div>`);
+
+const setup=$('#setup'),tMin=$('#tMin'),tInc=$('#tInc');
+const lvOpts=[['Silver — motore integrato',0,5],['Gold — Stockfish limitato',5,12],['Platinum — Stockfish massima forza',12,13]].map(([g,a,b])=>`<optgroup label="${g}">${LEVELS.slice(a,b).map((L,j)=>`<option value="${a+j}">${L.n} · ${L.elo}</option>`).join('')}</optgroup>`).join('');
+$('#lW').innerHTML=$('#lB').innerHTML=lvOpts;
+$('#presets').innerHTML=PRESETS.map(([g,it])=>`<h3>${g}</h3><div class="row">${it.map(([m,i])=>`<button class="btn tc" data-m="${m}" data-i="${i}">${m?m+' + '+i:'Nessun limite'}</button>`).join('')}</div>`).join('');
+function markPreset(){for(const b of setup.querySelectorAll('.tc'))b.classList.toggle('on',+b.dataset.m===+tMin.value&&+b.dataset.i===+tInc.value)}
+$('#presets').onclick=e=>{const b=e.target.closest('.tc');if(!b)return;tMin.value=b.dataset.m;tInc.value=b.dataset.i;markPreset()};
+tMin.oninput=tInc.oninput=markPreset;
+function setMode(m){cpuSet.mode=m;for(const b of $('#modeRow').children)b.classList.toggle('on',b.dataset.mode===m);$('#cpuOpts').hidden=m!=='cpu'}
+$('#modeRow').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode)};
+function openSetup(){setMode(vsCpu?'cpu':'2p');$('#cpuCol').value=cpuSet.col;tMin.value=tc.min;tInc.value=tc.inc;$('#nW').value=names.w;$('#nB').value=names.b;$('#lW').value=lv.w;$('#lB').value=lv.b;markPreset();setup.hidden=false;$('#sStart').focus()}
+$('#btnNew').onclick=openSetup;
+$('#sCancel').onclick=()=>setup.hidden=true;
+setup.addEventListener('click',e=>{if(e.target===setup)setup.hidden=true});
+$('#sStart').onclick=()=>{const cl=(v,a,b)=>Math.min(b,Math.max(a,Math.round(+v||0)));
+ tc={min:cl(tMin.value,0,180),inc:cl(tInc.value,0,60)};names={w:$('#nW').value.trim()||'Bianco',b:$('#nB').value.trim()||'Nero'};
+ lv={w:cl($('#lW').value,0,12),b:cl($('#lB').value,0,12)};
+ vsCpu=cpuSet.mode==='cpu';cpuSet.col=$('#cpuCol').value;
+ if(!vsCpu){if(names.w==='Computer')names.w='Bianco';if(names.b==='Computer')names.b='Nero'}
+ if(vsCpu){cpuCol=cpuSet.col==='r'?(Math.random()<.5?'w':'b'):cpuSet.col;const dn={w:'Bianco',b:'Nero'},hu=opp(cpuCol);if(names[hu]==='Computer')names[hu]=dn[hu];if(names[cpuCol]===dn[cpuCol])names[cpuCol]='Computer'}
+ setup.hidden=true;newGame()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){setup.hidden=true;closeModal()}
+ if((e.ctrlKey||e.metaKey)&&e.key==='z'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();undo()}});
+
+newGame();
+}
+</script>
+</body></html>
