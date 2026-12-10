@@ -1,0 +1,10 @@
+{
+  "name": "scuoladiscacchi",
+  "private": true,
+  "description": "Scacchiera per due giocatori o contro il computer, con allenatore A/B/C (motore integrato e Stockfish).",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "format": "prettier --write index.html engine.js silver.js tests/"
+  }
+}
